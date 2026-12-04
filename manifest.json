@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "AutoJob",
+  "version": "0.1.0",
+  "description": "AutoJob browser extension",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "autojob@example.com",
+      "strict_min_version": "115.0"
+    }
+  },
+  "permissions": ["storage", "activeTab", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "scripts": ["src/background.js"]
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["src/content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "AutoJob",
+    "default_popup": "src/popup/popup.html"
+  }
+}
