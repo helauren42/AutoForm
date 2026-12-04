@@ -1,28 +1,44 @@
 {
   "manifest_version": 3,
-  "name": "AutoJob",
+  "name": "AutoForm",
   "version": "0.1.0",
-  "description": "AutoJob browser extension",
+  "description": "AutoForm browser extension that will autofill simple input fields in the browser page for forms requiring personal information",
   "browser_specific_settings": {
     "gecko": {
-      "id": "autojob@example.com",
+      "id": "autoform@example.com",
       "strict_min_version": "115.0"
     }
   },
-  "permissions": ["storage", "activeTab", "scripting"],
-  "host_permissions": ["<all_urls>"],
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
-    "scripts": ["src/background.js"]
+    "scripts": [
+      "src/background.js"
+    ]
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["src/content.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "src/content.js"
+      ],
       "run_at": "document_idle"
     }
   ],
   "action": {
-    "default_title": "AutoJob",
+    "default_title": "AutoForm",
     "default_popup": "src/popup/popup.html"
+  },
+  "options_ui": {
+    "page": "src/options/options.html",
+    "open_in_tab": true
   }
 }

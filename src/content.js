@@ -1,5 +1,5 @@
 browser.runtime.onMessage.addListener((msg) => {
-  if (msg.type === "getPageInfo") {
-    return Promise.resolve({ title: document.title, url: location.href });
+  if (msg.type === "run") {
+    console.log("AutoForm: run", location.href);
   }
 });

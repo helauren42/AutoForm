@@ -1,5 +1,5 @@
 browser.runtime.onInstalled.addListener(() => {
-  console.log("AutoJob installed");
+  console.log("AutoForm installed");
 });
 
 browser.runtime.onMessage.addListener((msg, sender) => {
