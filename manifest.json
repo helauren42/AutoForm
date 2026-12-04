@@ -6,7 +6,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "autoform@example.com",
-      "strict_min_version": "115.0"
+      "strict_min_version": "121.0"
     }
   },
   "permissions": [
@@ -20,7 +20,8 @@
   "background": {
     "scripts": [
       "src/background.js"
-    ]
+    ],
+    "service_worker": "src/background.js"
   },
   "content_scripts": [
     {

@@ -1,9 +1,9 @@
-browser.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(() => {
   console.log("AutoForm installed");
 });
 
-browser.runtime.onMessage.addListener((msg, sender) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === "ping") {
-    return Promise.resolve({ type: "pong", from: "background" });
+    sendResponse({ type: "pong", from: "background" });
   }
 });
