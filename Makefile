@@ -2,7 +2,7 @@ DIST    := dist
 ENTRIES := src/background.ts src/content.ts src/popup/popup.ts src/options/options.ts
 ESBUILD := node_modules/.bin/esbuild $(ENTRIES) --bundle --format=iife --target=es2022 --outbase=src --outdir=$(DIST)
 
-.PHONY: build watch check clean
+.PHONY: build watch check test clean
 
 build: node_modules
 	rm -rf $(DIST)
@@ -14,6 +14,9 @@ watch: build
 
 check: node_modules
 	node_modules/.bin/tsc
+
+test: node_modules
+	node_modules/.bin/vitest run
 
 clean:
 	rm -rf $(DIST)

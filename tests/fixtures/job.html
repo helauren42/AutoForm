@@ -1,0 +1,16 @@
+<!-- Job application: single full-name field, separate country-code select, links, free-text fields that must stay empty. -->
+<form>
+  <label>Full name <input name="applicant[name]"></label>
+  <label>Email address <input name="applicant[email]" type="email"></label>
+  <label>Country code
+    <select name="applicant[phone_country]"><option value="">Select</option><option value="+1">United States (+1)</option><option value="+33">France (+33)</option></select>
+  </label>
+  <label>Phone number <input name="applicant[phone]" type="tel"></label>
+  <label>Current job title <input name="applicant[current_title]"></label>
+  <label>Current company <input name="applicant[company]"></label>
+  <label>LinkedIn profile <input name="urls[LinkedIn]"></label>
+  <label>GitHub <input name="urls[GitHub]"></label>
+  <label>Portfolio <input name="urls[Portfolio]"></label>
+  <label>Cover letter <textarea name="cover_letter"></textarea></label>
+  <label>How did you hear about us? <input name="source"></label>
+</form>
