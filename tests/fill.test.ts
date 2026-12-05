@@ -225,7 +225,10 @@ function makeCombobox(input: HTMLInputElement, choices: string[], onPick: (c: st
 describe("custom widgets", () => {
   beforeEach(() => load("widgets"));
 
+  const removeComboboxes = () => document.querySelectorAll("[role=combobox]").forEach((e) => e.remove());
+
   it("uses the radio group's question, not the option labels", async () => {
+    removeComboboxes();
     await fillForm(profile);
     expect($<HTMLInputElement>("#q-radio-1").checked).toBe(true);
     expect($<HTMLInputElement>("#q-radio-0").checked).toBe(false);
@@ -233,6 +236,7 @@ describe("custom widgets", () => {
   });
 
   it("reads aria-labelledby", async () => {
+    removeComboboxes();
     await fillForm(profile);
     expect(val("#x1")).toBe("Paris");
   });

@@ -60,19 +60,46 @@ function normalize(s: string): string {
     .toLowerCase();
 }
 
-function textOfIds(ids: string | null): string {
+/** The document or shadow root an element lives in (ids are only unique within it). */
+function rootOf(el: Element): Document | ShadowRoot {
+  return el.getRootNode() as Document | ShadowRoot;
+}
+
+function byId(near: Element, id: string): HTMLElement | null {
+  return rootOf(near).getElementById(id) ?? document.getElementById(id);
+}
+
+function textOfIds(near: Element, ids: string | null): string {
   if (!ids) return "";
   return ids
     .split(/\s+/)
-    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .map((id) => byId(near, id)?.textContent ?? "")
     .join(" ");
+}
+
+/** querySelectorAll that also looks inside open shadow roots (web-component forms). */
+function deepQueryAll<T extends Element>(root: ParentNode, selector: string): T[] {
+  const out: T[] = [];
+  const visit = (node: ParentNode) => {
+    for (const el of node.querySelectorAll("*")) {
+      if (el.matches(selector)) out.push(el as T);
+      if (el.shadowRoot) visit(el.shadowRoot);
+    }
+  };
+  visit(root);
+  return out;
+}
+
+/** Parent element, stepping out of a shadow root to its host. */
+function parentOf(el: Element): Element | null {
+  return el.parentElement ?? ((el.getRootNode() as ShadowRoot).host || null);
 }
 
 /** The question a radio/checkbox group answers: legend, group aria label, or the group's own heading label. */
 function groupLabel(el: HTMLInputElement): string {
   const group = el.closest("fieldset, [role=radiogroup], [role=group]");
   if (!group) return "";
-  const aria = textOfIds(group.getAttribute("aria-labelledby")) || group.getAttribute("aria-label");
+  const aria = textOfIds(group, group.getAttribute("aria-labelledby")) || group.getAttribute("aria-label");
   if (aria) return aria;
   const legend = group.querySelector("legend");
   if (legend) return legend.textContent ?? "";
@@ -91,7 +118,7 @@ function hints(el: FillableElement): string[] {
     el.name,
     el.id,
     el.getAttribute("aria-label"),
-    textOfIds(el.getAttribute("aria-labelledby")),
+    textOfIds(el, el.getAttribute("aria-labelledby")),
     el.getAttribute("placeholder"),
     ...labels,
   ];
@@ -153,15 +180,28 @@ function escapeRegExp(s: string): string {
 
 type Choice = { value: string; text: string };
 
-/** Index of the choice matching value: exact (or synonym) first, then whole-token inside the text. -1 if none. */
-function bestChoice(choices: Choice[], value: string): number {
-  for (const c of candidates(value)) {
+/** "Île-de-France" -> "ile-de-france" */
+const loose = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * Index of the choice matching value, -1 if none: exact (or synonym) first, then a whole-word match
+ * inside the text ("+33" in "France (+33)", not "mr" in "mrs"). Among word matches, one that also
+ * mentions a `prefer` word wins ("Paris, France" over "Paris, Texas").
+ */
+function bestChoice(choices: Choice[], value: string, prefer: string[] = []): number {
+  const cands = candidates(value);
+  for (const c of cands) {
     const exact = choices.findIndex((o) => comparable(o.value) === c || comparable(o.text) === c);
     if (exact >= 0) return exact;
   }
-  // Whole-token match inside the option text: "+33" in "France (+33)", but not "+3" in "+33" or "mr" in "mrs".
-  const token = new RegExp(`(^|[^a-z0-9+])${escapeRegExp(value.toLowerCase())}($|[^a-z0-9])`);
-  return choices.findIndex((o) => token.test(o.text.toLowerCase()));
+  const words = [loose(value), ...cands.slice(1)].map(
+    (w) => new RegExp(`(^|[^a-z0-9+])${escapeRegExp(w)}($|[^a-z0-9])`),
+  );
+  const matches = choices.map((o, i) => [i, loose(o.text)] as const).filter(([, t]) => words.some((w) => w.test(t)));
+  if (!matches.length) return -1;
+  const preferred = prefer.filter(Boolean).map(loose);
+  const best = matches.find(([, t]) => preferred.some((p) => t.includes(p)));
+  return (best ?? matches[0])[0];
 }
 
 function pickOption(select: HTMLSelectElement, value: string): string | null {
@@ -189,6 +229,28 @@ function fillRadio(radio: HTMLInputElement, value: string): boolean {
   return true;
 }
 
+const DIAL_HINT = /\b(code|dial|dialing|indicatif)\b/;
+const DIAL_CODE = /\+\d{1,3}\b/;
+
+/** A dropdown that picks a phone dial code: says so, or shows "+33"-style codes. */
+function isDialPicker(picker: FillableElement): boolean {
+  if (hints(picker).some((h) => DIAL_HINT.test(h))) return true;
+  if (picker instanceof HTMLSelectElement) return Array.from(picker.options).some((o) => DIAL_CODE.test(o.text));
+  return DIAL_CODE.test(parentOf(picker)?.textContent ?? "");
+}
+
+/** Is there a dial-code dropdown right next to this phone field? */
+function hasDialPicker(phone: FillableElement): boolean {
+  let node: Element | null = phone;
+  for (let i = 0; i < 3 && node; i++) {
+    node = parentOf(node);
+    if (!node) break;
+    const pickers = deepQueryAll<FillableElement>(node, "select, input[role=combobox]").filter((p) => p !== phone);
+    if (pickers.some(isDialPicker)) return true;
+  }
+  return false;
+}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Full pointer + mouse sequence; custom dropdowns (react-select...) ignore a bare click(). */
@@ -210,16 +272,39 @@ function isCombobox(el: FillableElement): el is HTMLInputElement {
 /** Options of a combobox's popup: the listbox it points to, else any visible option on the page. */
 function comboOptions(input: HTMLInputElement): HTMLElement[] {
   const id = input.getAttribute("aria-controls") || input.getAttribute("aria-owns");
-  const box = id ? document.getElementById(id) : null;
-  const options = Array.from((box ?? document).querySelectorAll<HTMLElement>("[role=option]"));
-  return options.filter((o) => o.getAttribute("aria-disabled") !== "true" && (box !== null || o.offsetParent !== null));
+  const box = id ? byId(input, id) : null;
+  const options = deepQueryAll<HTMLElement>(box ?? document, "[role=option]");
+  return options.filter((o) => o.getAttribute("aria-disabled") !== "true" && (box !== null || o.getClientRects().length > 0));
 }
 
-async function waitForOptions(input: HTMLInputElement, timeout: number): Promise<HTMLElement[]> {
-  for (let t = 0; ; t += 50) {
+/** Text as displayed, following <slot>s into shadow DOM (web components render option text that way). */
+function renderedText(node: Node): string {
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? "";
+  if (!(node instanceof Element) || node.tagName === "STYLE" || node.tagName === "SCRIPT") return "";
+  if (node instanceof HTMLSlotElement) {
+    const assigned = node.assignedNodes({ flatten: true });
+    return (assigned.length ? assigned : Array.from(node.childNodes)).map(renderedText).join("");
+  }
+  return Array.from((node.shadowRoot ?? node).childNodes, renderedText).join(" ");
+}
+
+function optionText(o: HTMLElement): string {
+  const text = (o.getAttribute("aria-label") || renderedText(o)).replace(/\s+/g, " ").trim();
+  // Some components render their label twice (e.g. visible + screen-reader copy).
+  const half = text.slice(0, (text.length - 1) / 2);
+  return text === `${half} ${half}` ? half : text;
+}
+
+const toChoices = (options: HTMLElement[]): Choice[] =>
+  options.map((o) => ({ value: o.dataset.value ?? "", text: optionText(o) }));
+
+/** Waits until an option matching value shows up (search results can load from a server). */
+async function waitForMatch(input: HTMLInputElement, value: string, prefer: string[], timeout: number) {
+  for (let t = 0; ; t += 100) {
     const options = comboOptions(input);
-    if (options.length || t >= timeout) return options;
-    await wait(50);
+    const i = bestChoice(toChoices(options), value, prefer);
+    if (i >= 0 || t >= timeout) return i >= 0 ? options[i] : null;
+    await wait(100);
   }
 }
 
@@ -229,27 +314,23 @@ function closeCombobox(input: HTMLInputElement) {
 }
 
 /** Opens a custom dropdown, picks the option matching value (typing to filter if needed) and clicks it. */
-async function fillCombobox(input: HTMLInputElement, value: string): Promise<boolean> {
+async function fillCombobox(input: HTMLInputElement, value: string, prefer: string[]): Promise<boolean> {
   if (input.value) return false; // user is typing / already has text
-  const toChoices = (opts: HTMLElement[]) => opts.map((o) => ({ value: o.dataset.value ?? "", text: o.textContent ?? "" }));
 
   input.focus();
   realClick(input);
-  let options = await waitForOptions(input, 400);
-  let i = bestChoice(toChoices(options), value);
-
-  if (i < 0) {
+  let option = await waitForMatch(input, value, prefer, 400);
+  if (!option) {
     // Long or search-driven lists: type to filter, then look again.
     setValue(input, value);
-    options = await waitForOptions(input, 1500);
-    i = bestChoice(toChoices(options), value);
+    option = await waitForMatch(input, value, prefer, 2500);
   }
-  if (i < 0) {
+  if (!option) {
     if (input.value) setValue(input, "");
     closeCombobox(input);
     return false;
   }
-  realClick(options[i]);
+  realClick(option);
   await wait(50);
   if (document.activeElement === input) input.blur();
   return true;
@@ -259,7 +340,7 @@ export type Filled = { field: Field; element: FillableElement };
 
 /** Fills empty form fields on the page from the profile. Returns what was filled. */
 export async function fillForm(profile: Partial<Profile>, root: ParentNode = document): Promise<Filled[]> {
-  const elements = Array.from(root.querySelectorAll<FillableElement>("input, textarea, select")).filter(
+  const elements = deepQueryAll<FillableElement>(root, "input, textarea, select").filter(
     (el) => !el.disabled && !(el instanceof HTMLInputElement && el.readOnly),
   );
 
@@ -269,7 +350,7 @@ export async function fillForm(profile: Partial<Profile>, root: ParentNode = doc
   const filled: Filled[] = [];
   for (const { el, field } of detected) {
     if (!field) continue;
-    let value = valueFor(field, profile, hasPhoneCodeField);
+    let value = valueFor(field, profile, hasPhoneCodeField || (field === "fullPhone" && hasDialPicker(el)));
     // A short phone box (e.g. maxlength=10) wants the national number only.
     if (field === "fullPhone" && "maxLength" in el && el.maxLength > 0 && value.length > el.maxLength) {
       value = profile.phone ?? "";
@@ -283,7 +364,8 @@ export async function fillForm(profile: Partial<Profile>, root: ParentNode = doc
     if (el instanceof HTMLInputElement && !TEXT_INPUT_TYPES.has(el.type)) continue;
 
     if (isCombobox(el)) {
-      if (await fillCombobox(el, value)) filled.push({ field, element: el });
+      // A city/address search lists places worldwide: prefer the one in the profile's country.
+      if (await fillCombobox(el, value, [profile.country ?? ""])) filled.push({ field, element: el });
       continue;
     }
     if (el instanceof HTMLSelectElement) {
