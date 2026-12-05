@@ -75,10 +75,11 @@ function detectField(el: FillableElement): Field | null {
     if (el.type === "tel") return "fullPhone";
   }
 
-  for (const hint of hints(el)) {
-    for (const [re, field] of PATTERNS) {
-      if (re.test(hint)) return field;
-    }
+  // Pattern-major: a specific pattern matching any hint (e.g. label "Country code")
+  // beats a broader one matching an earlier hint (e.g. name "phone_country").
+  const hs = hints(el);
+  for (const [re, field] of PATTERNS) {
+    if (hs.some((h) => re.test(h))) return field;
   }
   return null;
 }
@@ -94,14 +95,39 @@ function valueFor(field: Field, p: Partial<Profile>, hasPhoneCodeField: boolean)
   }
 }
 
-const comparable = (s: string) => s.toLowerCase().replace(/[^a-z0-9+]/g, "");
+/** "Féminin." -> "feminin" */
+const comparable = (s: string) =>
+  s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9+]/g, "");
+
+// Other ways forms spell the same choice, keyed by comparable(profile value).
+const SYNONYMS: Record<string, string[]> = {
+  mr: ["m", "monsieur", "herr", "sr", "sir"],
+  mrs: ["mme", "madame", "frau", "sra"],
+  ms: ["mme", "madame", "mlle", "miss", "frau"],
+  dr: ["doctor", "docteur"],
+  male: ["m", "man", "homme", "masculin"],
+  female: ["f", "woman", "femme", "feminin"],
+  nonbinary: ["other", "autre", "x", "diverse"],
+};
+
+function candidates(value: string): string[] {
+  const c = comparable(value);
+  return [c, ...(SYNONYMS[c] ?? [])];
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function pickOption(select: HTMLSelectElement, value: string): string | null {
-  const target = comparable(value);
   const options = Array.from(select.options).filter((o) => !o.disabled);
-  const exact = options.find((o) => comparable(o.value) === target || comparable(o.text) === target);
-  if (exact) return exact.value;
-  const partial = options.find((o) => comparable(o.text).includes(target));
+  for (const c of candidates(value)) {
+    const exact = options.find((o) => comparable(o.value) === c || comparable(o.text) === c);
+    if (exact) return exact.value;
+  }
+  // Whole-token match inside the option text: "+33" in "France (+33)", but not "+3" in "+33" or "mr" in "mrs".
+  const token = new RegExp(`(^|[^a-z0-9+])${escapeRegExp(value.toLowerCase())}($|[^a-z0-9])`);
+  const partial = options.find((o) => token.test(o.text.toLowerCase()));
   return partial ? partial.value : null;
 }
 
@@ -116,9 +142,9 @@ function setValue(el: FillableElement, value: string) {
 }
 
 function fillRadio(radio: HTMLInputElement, value: string): boolean {
-  const target = comparable(value);
   const labelText = Array.from(radio.labels ?? [], (l) => l.textContent ?? "").join(" ");
-  if (comparable(radio.value) !== target && comparable(labelText) !== target) return false;
+  const ok = candidates(value);
+  if (!ok.includes(comparable(radio.value)) && !ok.includes(comparable(labelText))) return false;
   if (radio.checked) return false;
   radio.click();
   return true;
@@ -136,7 +162,11 @@ export function fillForm(profile: Partial<Profile>, root: ParentNode = document)
   let filled = 0;
   for (const { el, field } of detected) {
     if (!field) continue;
-    const value = valueFor(field, profile, hasPhoneCodeField);
+    let value = valueFor(field, profile, hasPhoneCodeField);
+    // A short phone box (e.g. maxlength=10) wants the national number only.
+    if (field === "fullPhone" && "maxLength" in el && el.maxLength > 0 && value.length > el.maxLength) {
+      value = profile.phone ?? "";
+    }
     if (!value) continue;
 
     if (el instanceof HTMLInputElement && el.type === "radio") {
