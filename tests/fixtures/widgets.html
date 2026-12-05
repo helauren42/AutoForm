@@ -1,0 +1,17 @@
+<!-- Custom widgets: radio group whose question is a heading label in the fieldset, aria-labelledby field,
+     and a react-select-like combobox whose options only appear after a pointer click. -->
+<form>
+  <fieldset>
+    <label for="q_gender">How would you describe your gender identity?</label>
+    <span><input type="radio" id="q-radio-0" name="q_4018"><label for="q-radio-0">Male</label></span>
+    <span><input type="radio" id="q-radio-1" name="q_4018"><label for="q-radio-1">Female</label></span>
+    <span><input type="radio" id="q-radio-2" name="q_4018"><label for="q-radio-2">Mobile</label></span>
+  </fieldset>
+  <div id="cityLabel">Current city</div>
+  <input id="x1" aria-labelledby="cityLabel">
+  <label for="combo">Please select your gender</label>
+  <input id="combo" role="combobox" aria-expanded="false">
+  <div id="selected"></div>
+  <label for="country">Country of residence</label>
+  <input id="country" role="combobox" aria-expanded="false">
+</form>
