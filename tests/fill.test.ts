@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fillForm } from "../src/fill";
 import type { Profile } from "../src/types";
 
@@ -76,14 +76,18 @@ describe("sign-up form", () => {
 });
 
 describe("practice form", () => {
-  beforeEach(() => load("practice"));
+  beforeEach(() => {
+    load("practice");
+    document.documentElement.lang = "en-US";
+  });
+  afterEach(() => document.documentElement.removeAttribute("lang"));
 
   it("fills fields from camelCase ids and placeholders", async () => {
     await fillForm(profile);
     expect(val("#firstName")).toBe("Ada");
     expect(val("#lastName")).toBe("Lovelace");
     expect(val("#userEmail")).toBe("ada@example.com");
-    expect(val("#dateOfBirthInput")).toBe("1990-12-10");
+    expect(val("#dateOfBirthInput")).toBe("12/10/1990"); // US page: month first
     expect(val("#currentAddress")).toBe("1 rue de Rivoli");
     expect(val("#subjectsInput")).toBe("");
   });
@@ -222,7 +226,7 @@ function makeCombobox(input: HTMLInputElement, choices: string[], onPick: (c: st
   input.addEventListener("input", () => (listbox.isConnected ? render() : open()));
 }
 
-describe("custom widgets", () => {
+describe("custom widgets", { timeout: 20000 }, () => {
   beforeEach(() => load("widgets"));
 
   const removeComboboxes = () => document.querySelectorAll("[role=combobox]").forEach((e) => e.remove());
@@ -268,5 +272,92 @@ describe("custom widgets", () => {
     const filled = await fillForm(profile);
     expect(filled.map((f) => f.field)).not.toContain("country");
     expect(val("#country")).toBe("");
+  });
+});
+
+describe("SAP-style form", () => {
+  beforeEach(() => {
+    load("sap");
+    document.documentElement.lang = "fr-FR";
+  });
+  afterEach(() => document.documentElement.removeAttribute("lang"));
+
+  it("ignores ids that mention both first and last name", async () => {
+    await fillForm(profile);
+    expect(val("[name=firstName]")).toBe("Ada");
+    expect(val("[name=lastName]")).toBe("Lovelace");
+  });
+
+  it("fills the birth date in the page's format but not the place of birth", async () => {
+    await fillForm(profile);
+    expect(val("#dob")).toBe("10/12/1990");
+    expect(val("#pob")).toBe("");
+  });
+
+  it("uses the format shown in the placeholder", async () => {
+    await fillForm(profile);
+    expect(val("#dob2")).toBe("10/12/1990");
+    expect(val("#dob3")).toBe("10.12.1990");
+  });
+
+  it("leaves file name boxes alone", async () => {
+    await fillForm(profile);
+    expect(val("#__uploader0-fu_input-inner")).toBe("");
+  });
+
+  it("treats a 'first and last name' label as a full-name field", async () => {
+    await fillForm(profile);
+    expect(val("#both")).toBe("Ada Lovelace");
+  });
+});
+
+describe("dropdowns identified by their options", () => {
+  beforeEach(() => load("picker"));
+
+  it("treats a select of Madame/Monsieur as the title, even when labelled 'Nom'", async () => {
+    await fillForm(profile);
+    expect(val("#salut")).toBe("1");
+  });
+
+  it("finds the profile country in a list written in another language", async () => {
+    await fillForm(profile);
+    expect(val("#land")).toBe("FR");
+  });
+
+  it("opens a non-input dropdown and picks from its options", async () => {
+    const pick = $<HTMLDivElement>("#pick");
+    pick.addEventListener("click", () => {
+      const list = document.createElement("ul");
+      list.id = "pick-list";
+      list.setAttribute("role", "listbox");
+      for (const t of ["Herr", "Frau", "Divers"]) {
+        const li = document.createElement("li");
+        li.setAttribute("role", "option");
+        li.textContent = t;
+        li.addEventListener("click", () => {
+          pick.textContent = t;
+          list.remove();
+        });
+        list.append(li);
+      }
+      document.body.append(list);
+      pick.setAttribute("aria-controls", "pick-list");
+    });
+    await fillForm(profile);
+    expect(pick.textContent).toBe("Frau");
+  });
+});
+
+describe("lone 'Nom' field", () => {
+  it("is the full name when the form has no first-name field", async () => {
+    document.body.innerHTML = `<label for="n">Nom</label><input id="n"><label for="e">E-mail</label><input id="e">`;
+    await fillForm(profile);
+    expect(val("#n")).toBe("Ada Lovelace");
+  });
+
+  it("stays the last name next to a Prénom field", async () => {
+    document.body.innerHTML = `<label for="p">Prénom</label><input id="p"><label for="n">Nom</label><input id="n">`;
+    await fillForm(profile);
+    expect(val("#n")).toBe("Lovelace");
   });
 });

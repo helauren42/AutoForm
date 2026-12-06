@@ -1,0 +1,10 @@
+<!-- Title select labelled only "Nom", German country select, and a div[role=combobox] (UI5 sap.m.Select-like). -->
+<form>
+  <span id="l-nom">Nom</span>
+  <select id="salut" aria-labelledby="l-nom"><option value=""></option><option value="1">Madame</option><option value="2">Monsieur</option></select>
+  <input name="firstName" placeholder="First Name">
+  <label for="land">Land</label>
+  <select id="land" name="country"><option value=""></option><option value="BE">Belgien</option><option value="FR">Frankreich</option></select>
+  <span id="l-gender">Anrede</span>
+  <div id="pick" role="combobox" aria-labelledby="l-gender" tabindex="0"></div>
+</form>
